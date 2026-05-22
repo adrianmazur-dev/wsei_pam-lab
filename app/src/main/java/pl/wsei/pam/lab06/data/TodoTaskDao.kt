@@ -23,4 +23,7 @@ interface TodoTaskDao {
 
     @Query("SELECT * FROM tasks WHERE id == :id")
     fun find(id: Int): Flow<TodoTaskEntity?>
+
+    @Query("SELECT * FROM tasks WHERE isDone = 0 ORDER BY deadline ASC LIMIT 1")
+    suspend fun findNearestUndone(): TodoTaskEntity?
 }
