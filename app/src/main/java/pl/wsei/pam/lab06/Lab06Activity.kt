@@ -39,9 +39,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,14 +51,17 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.launch
 import pl.wsei.pam.lab06.ui.theme.Lab06Theme
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
+import pl.wsei.pam.lab06.viewmodel.AppViewModelProvider
+import pl.wsei.pam.lab06.viewmodel.FormViewModel
+import pl.wsei.pam.lab06.viewmodel.ListViewModel
+import pl.wsei.pam.lab06.viewmodel.TodoTaskForm
 
 class Lab06Activity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,7 +102,8 @@ fun AppTopBar(
     navController: NavController,
     title: String,
     showBackIcon: Boolean,
-    route: String
+    route: String,
+    onSaveClick: () -> Unit = {}
 ) {
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(
@@ -116,20 +122,18 @@ fun AppTopBar(
             }
         },
         actions = {
-            if (route !== "form") {
-                OutlinedButton(
-                    onClick = { navController.navigate("list") }
-                ) {
+            if (route != "form") {
+                OutlinedButton(onClick = onSaveClick) {
                     Text(
                         text = "Zapisz",
                         fontSize = 18.sp
                     )
                 }
             } else {
-                IconButton(onClick = { /*TODO*/ }) {
+                IconButton(onClick = { }) {
                     Icon(imageVector = Icons.Default.Settings, contentDescription = "")
                 }
-                IconButton(onClick = { /*TODO*/ }) {
+                IconButton(onClick = { }) {
                     Icon(imageVector = Icons.Default.Home, contentDescription = "")
                 }
             }
@@ -138,7 +142,12 @@ fun AppTopBar(
 }
 
 @Composable
-fun ListScreen(navController: NavController) {
+fun ListScreen(
+    navController: NavController,
+    viewModel: ListViewModel = viewModel(factory = AppViewModelProvider.Factory)
+) {
+    val listUiState by viewModel.listUiState.collectAsState()
+
     Scaffold(
         floatingActionButton = {
             FloatingActionButton(
@@ -165,7 +174,7 @@ fun ListScreen(navController: NavController) {
         },
         content = {
             LazyColumn(modifier = Modifier.padding(it)) {
-                items(items = todoTasks()) { item ->
+                items(items = listUiState.items, key = { item -> item.id }) { item ->
                     ListItem(item = item)
                 }
             }
@@ -174,11 +183,11 @@ fun ListScreen(navController: NavController) {
 }
 
 @Composable
-fun FormScreen(navController: NavController) {
-    var title by remember { mutableStateOf("") }
-    var deadline by remember { mutableStateOf(LocalDate.now()) }
-    var isDone by remember { mutableStateOf(false) }
-    var priority by remember { mutableStateOf(Priority.Low) }
+fun FormScreen(
+    navController: NavController,
+    viewModel: FormViewModel = viewModel(factory = AppViewModelProvider.Factory)
+) {
+    val coroutineScope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -186,59 +195,87 @@ fun FormScreen(navController: NavController) {
                 navController = navController,
                 title = "Form",
                 showBackIcon = true,
-                route = "list"
+                route = "list",
+                onSaveClick = {
+                    coroutineScope.launch {
+                        viewModel.save()
+                        navController.navigate("list")
+                    }
+                }
             )
         },
         content = {
-            Column(
-                modifier = Modifier
-                    .padding(it)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { value -> title = value },
-                    label = { Text("Title") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DateDialogPicker(
-                    deadline = deadline,
-                    onDateSelected = { value -> deadline = value }
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = isDone,
-                        onCheckedChange = { value -> isDone = value }
-                    )
-                    Text("Done")
-                }
-                Text("Priority")
-                Priority.entries.forEach { item ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = priority == item,
-                            onClick = { priority = item }
-                        )
-                        Text(item.name)
-                    }
-                }
-            }
+            TodoTaskInputBody(
+                todoUiState = viewModel.todoTaskUiState,
+                onItemValueChange = viewModel::updateUiState,
+                modifier = Modifier.padding(it)
+            )
         }
     )
 }
 
-fun todoTasks(): List<TodoTask> {
-    return listOf(
-        TodoTask("Programming", LocalDate.of(2024, 4, 18), false, Priority.Low),
-        TodoTask("Teaching", LocalDate.of(2024, 5, 12), false, Priority.High),
-        TodoTask("Learning", LocalDate.of(2024, 6, 28), true, Priority.Low),
-        TodoTask("Cooking", LocalDate.of(2024, 8, 18), false, Priority.Medium),
-    )
+@Composable
+fun TodoTaskInputBody(
+    todoUiState: pl.wsei.pam.lab06.viewmodel.TodoTaskUiState,
+    onItemValueChange: (TodoTaskForm) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        TodoTaskInputForm(
+            item = todoUiState.todoTask,
+            onValueChange = onItemValueChange,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TodoTaskInputForm(
+    item: TodoTaskForm,
+    modifier: Modifier = Modifier,
+    onValueChange: (TodoTaskForm) -> Unit = {},
+    enabled: Boolean = true
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedTextField(
+            value = item.title,
+            onValueChange = { onValueChange(item.copy(title = it)) },
+            label = { Text("Title") },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth()
+        )
+        DateDialogPicker(
+            deadline = item.deadline,
+            onDateSelected = { onValueChange(item.copy(deadline = it)) },
+            enabled = enabled
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = item.isDone,
+                onCheckedChange = { onValueChange(item.copy(isDone = it)) },
+                enabled = enabled
+            )
+            Text("Done")
+        }
+        Text("Priority")
+        Priority.entries.forEach { priority ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = item.priority == priority.name,
+                    onClick = { onValueChange(item.copy(priority = priority.name)) },
+                    enabled = enabled
+                )
+                Text(priority.name)
+            }
+        }
+    }
 }
 
 enum class Priority {
@@ -246,10 +283,11 @@ enum class Priority {
 }
 
 data class TodoTask(
-    val title: String,
-    val deadline: LocalDate,
-    val isDone: Boolean,
-    val priority: Priority
+    val id: Int = 0,
+    val title: String = "",
+    val deadline: java.time.LocalDate = java.time.LocalDate.now(),
+    val isDone: Boolean = false,
+    val priority: Priority = Priority.Low
 )
 
 @Composable
@@ -283,17 +321,22 @@ fun ListItem(item: TodoTask, modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateDialogPicker(deadline: LocalDate, onDateSelected: (LocalDate) -> Unit) {
+fun DateDialogPicker(
+    deadline: Long,
+    onDateSelected: (Long) -> Unit,
+    enabled: Boolean = true
+) {
     var showDialog by remember { mutableStateOf(false) }
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = deadline
-            .atStartOfDay(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
+        initialSelectedDateMillis = deadline,
+        yearRange = IntRange(2000, 2030)
     )
 
-    OutlinedButton(onClick = { showDialog = true }) {
-        Text(text = "Deadline: $deadline")
+    OutlinedButton(
+        onClick = { showDialog = true },
+        enabled = enabled
+    ) {
+        Text(text = "Deadline: ${pl.wsei.pam.lab06.data.LocalDateConverter.fromMillis(deadline)}")
     }
 
     if (showDialog) {
@@ -302,13 +345,7 @@ fun DateDialogPicker(deadline: LocalDate, onDateSelected: (LocalDate) -> Unit) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        datePickerState.selectedDateMillis?.let { selectedDate ->
-                            onDateSelected(
-                                Instant.ofEpochMilli(selectedDate)
-                                    .atZone(ZoneId.systemDefault())
-                                    .toLocalDate()
-                            )
-                        }
+                        onDateSelected(datePickerState.selectedDateMillis ?: deadline)
                         showDialog = false
                     }
                 ) {
